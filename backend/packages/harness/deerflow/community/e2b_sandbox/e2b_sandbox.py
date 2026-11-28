@@ -400,18 +400,27 @@ class E2BSandbox(Sandbox):
                 # explicit not-found as empty; any other read failure would
                 # otherwise overwrite the original file with just the tail.
                 try:
-                    existing = client.files.read(resolved) or ""
+                    existing = client.files.read(resolved) or b""
                 except (FileNotFoundException, FileNotFoundError):
-                    existing = ""
+                    existing = b""
                 except Exception:
                     logger.error(
                         "Append pre-read failed for %s; refusing to overwrite",
                         resolved,
                     )
                     raise
-                if isinstance(existing, bytes):
-                    existing = existing.decode("utf-8", errors="replace")
-                content = existing + content
+                # Preserve existing bytes (may be binary); encode new content as UTF-8
+                # and concatenate. This avoids the previous lossy decode with
+                # errors="replace" that corrupted non-UTF-8 files.
+                if isinstance(existing, str):
+                    existing = existing.encode("utf-8")
+                content_bytes = existing + content.encode("utf-8")
+                try:
+                    client.files.write(resolved, content_bytes)
+                except Exception as e:
+                    logger.error("Failed to write file %s in e2b sandbox: %s", resolved, e)
+                    raise
+                return
             try:
                 client.files.write(resolved, content)
             except Exception as e:
