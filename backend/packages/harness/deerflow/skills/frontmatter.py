@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import yaml
+from yaml.constructor import ConstructorError
 
 ALLOWED_FRONTMATTER_PROPERTIES = {
     "name",
@@ -27,11 +28,40 @@ ALLOWED_FRONTMATTER_PROPERTIES = {
 }
 
 # `\ufeff` is the UTF-8 byte-order mark that Windows Notepad and PowerShell's
-# `Set-Content -Encoding UTF8` prepend to a saved file. It is consumed by the match, so
+# `Set-Content -Encoding UTF8` prepends to a saved file. It is consumed by the match, so
 # neither the front matter nor the body carries it downstream.
 # Delimiter whitespace must stay on its own line; do not consume body
 # indentation or accept a closing line that merely starts with three hyphens.
 _FRONTMATTER_RE = re.compile(r"^\ufeff?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", re.DOTALL)
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """YAML loader that rejects duplicate mapping keys.
+
+    PyYAML's default behavior silently keeps the last value for a duplicate key,
+    which can silently drop security-sensitive fields like `required-secrets`
+    or `allowed-tools`. This loader raises ConstructorError on duplicates.
+    """
+
+    def construct_mapping(self, node, deep=False):
+        mapping = {}
+        for key_node, value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in mapping:
+                raise ConstructorError(
+                    "while constructing a mapping",
+                    node.start_mark,
+                    f"found duplicate key: {key!r}",
+                    key_node.start_mark,
+                )
+            mapping[key] = self.construct_object(value_node, deep=deep)
+        return mapping
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _UniqueKeyLoader.construct_mapping,
+)
 
 
 @dataclass(frozen=True)
@@ -56,8 +86,8 @@ def split_skill_markdown(content: str) -> tuple[SkillMarkdownParts | None, str |
 
     frontmatter_text = match.group(1)
     try:
-        metadata = yaml.safe_load(frontmatter_text)
-    except (yaml.YAMLError, ValueError) as exc:
+        metadata = yaml.load(frontmatter_text, Loader=_UniqueKeyLoader)
+    except (yaml.YAMLError, ValueError, ConstructorError) as exc:
         return None, f"Invalid YAML in frontmatter: {exc}"
     except AttributeError:
         # PyYAML's explicit timestamp constructor assumes its pattern matched.
