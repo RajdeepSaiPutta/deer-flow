@@ -1047,6 +1047,12 @@ async def _create_thread_locked(body: ThreadCreateRequest, request: Request, thr
     # Idempotency: return existing record when already present
     existing_record = await _resolve_existing_thread(thread_store, thread_id, thread_owner_user_id, thread_owner_kwargs)
     if existing_record is not None:
+        # Ensure the thread has a checkpoint so state endpoints work.
+        # If the initial creation succeeded but checkpoint creation failed,
+        # the retry would hit this path with a thread_meta row but no checkpoint.
+        checkpointer = get_checkpointer(request)
+        from deerflow.runtime.goal import ensure_thread_checkpoint
+        await ensure_thread_checkpoint(checkpointer, thread_id)
         return _existing_thread_response(thread_id, existing_record)
 
     # Write thread_meta so the thread appears in /threads/search immediately
@@ -1078,6 +1084,10 @@ async def _create_thread_locked(body: ThreadCreateRequest, request: Request, thr
         # historical overwrite behavior for direct callers.
         existing_record = await _resolve_existing_thread(thread_store, thread_id, thread_owner_user_id, thread_owner_kwargs)
         if existing_record is not None:
+            # Ensure the thread has a checkpoint so state endpoints work.
+            checkpointer = get_checkpointer(request)
+            from deerflow.runtime.goal import ensure_thread_checkpoint
+            await ensure_thread_checkpoint(checkpointer, thread_id)
             return _existing_thread_response(thread_id, existing_record)
         # The same-owner reconciliation above found nothing, yet the insert hit
         # a duplicate primary key — so the surviving row belongs to *another*
