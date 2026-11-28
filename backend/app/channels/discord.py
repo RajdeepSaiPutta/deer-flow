@@ -314,6 +314,7 @@ class DiscordChannel(Channel):
         self._discord_loop: asyncio.AbstractEventLoop | None = None
         self._main_loop: asyncio.AbstractEventLoop | None = None
         self._discord_module = None
+        self._file_client: httpx.AsyncClient | None = None
 
     async def start(self) -> None:
         if self._running:
@@ -341,6 +342,11 @@ class DiscordChannel(Channel):
         self._client = client
         self._discord_module = discord
         self._main_loop = asyncio.get_event_loop()
+
+        # Shared HTTP client for file downloads, created off the event loop
+        # during start() so TLS context is loaded before any downloads happen.
+        self._file_client = httpx.AsyncClient(timeout=httpx.Timeout(20.0))
+
         self._open_threadsafe_future_intake()
 
         @client.event
@@ -485,6 +491,11 @@ class DiscordChannel(Channel):
                     logger.warning("[Discord] client close timed out after 10s")
                 except Exception:
                     logger.exception("[Discord] error while closing client")
+
+        # Close the shared file download client
+        if self._file_client is not None:
+            await self._file_client.aclose()
+            self._file_client = None
 
         if self._thread:
             # The client thread normally exits right after the close above, but
@@ -1276,8 +1287,10 @@ class DiscordChannel(Channel):
             headers["Authorization"] = f"Bot {token}"
         chunks: list[bytes] = []
         total = 0
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as client:
-            async with client.stream("GET", url, headers=headers) as response:
+        client = self._file_client
+        if client is None:
+            raise RuntimeError("Discord file client not initialized; call start() first")
+        async with client.stream("GET", url, headers=headers) as response:
                 response.raise_for_status()
                 encoding = (response.headers.get("content-encoding") or "").strip().lower()
                 if encoding and encoding != "identity":
