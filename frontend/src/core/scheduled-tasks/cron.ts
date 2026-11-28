@@ -612,6 +612,12 @@ export function utcToZonedLocalInput(iso: string, timezone: string): string {
  * `datetime.fromisoformat` reads it; it is matched first because its trailing
  * "-07" would otherwise pass for a UTC offset.
  */
+function normalizeOffset(value: string): string {
+  // JavaScript's Date parser accepts Z, +HH:MM, +HHMM but NOT +HH (hour-only).
+  // Convert hour-only offsets like "+08" to "+08:00" for Date compatibility.
+  return value.replace(/([+-])(\d{2})(?![:\d])$/, "$1$2:00");
+}
+
 export function onceRunAtInstant(runAt: string, timezone: string): string {
   const value = runAt.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -622,7 +628,7 @@ export function onceRunAtInstant(runAt: string, timezone: string): string {
     }
   }
   if (!value || /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value)) {
-    return value;
+    return normalizeOffset(value);
   }
   const local =
     /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::([0-5]\d))?([.,]\d+)?$/.exec(

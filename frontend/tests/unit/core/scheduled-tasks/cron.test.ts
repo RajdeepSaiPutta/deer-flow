@@ -617,6 +617,25 @@ describe("onceRunAtInstant", () => {
       expect(onceRunAtInstant(value, "Europe/Berlin")).toBe(value);
     }
   });
+
+  test("a run_at with an hour-only offset is normalized to HH:MM and preserved", () => {
+    // Hour-only offsets like +08 are not valid ISO 8601 for JS Date.
+    // The function normalizes them to +08:00 and preserves the instant.
+    // Note: the original time part (with or without seconds) is preserved;
+    // only the offset is normalized from +HH to +HH:00.
+    expect(onceRunAtInstant("2026-10-07T09:00:00+08", "Europe/Berlin")).toBe(
+      "2026-10-07T09:00:00+08:00",
+    );
+    expect(onceRunAtInstant("2026-10-07T09:00:00-05", "Europe/Berlin")).toBe(
+      "2026-10-07T09:00:00-05:00",
+    );
+    expect(onceRunAtInstant("2026-10-07T09:00+08", "Europe/Berlin")).toBe(
+      "2026-10-07T09:00+08:00",
+    );
+    expect(onceRunAtInstant("2026-10-07T09:00-05", "Europe/Berlin")).toBe(
+      "2026-10-07T09:00-05:00",
+    );
+  });
 });
 
 describe("describeTaskSchedule", () => {
