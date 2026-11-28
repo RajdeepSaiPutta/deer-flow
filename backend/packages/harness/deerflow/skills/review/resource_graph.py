@@ -7,6 +7,7 @@ import re
 from collections.abc import Set as AbstractSet
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import unquote
 
 from deerflow.skills.package_paths import is_eval_fixture_path
 from deerflow.skills.review.models import make_finding, normalize_relative_path
@@ -181,7 +182,7 @@ def _extract_references(content: str) -> set[str]:
                 # prefix is skipped.
                 position = content.rfind("]", closer, terminator) + 1
                 continue
-        refs.add(content[target:terminator].split("#", 1)[0].rstrip(_TRAILING_SENTENCE_PUNCTUATION))
+        refs.add(unquote(content[target:terminator].split("#", 1)[0]).rstrip(_TRAILING_SENTENCE_PUNCTUATION))
         spans.append((start, end))
         position = end
     # Blank matched spans by position, not by text: `str.replace` blanks an
@@ -202,7 +203,7 @@ def _extract_references(content: str) -> set[str]:
         if "/" in token:
             refs.add(token.rstrip(_TRAILING_SENTENCE_PUNCTUATION))
     for match in _PATH_TOKEN_RE.finditer(residual):
-        refs.add(match.group(0).rstrip(_TRAILING_SENTENCE_PUNCTUATION))
+        refs.add(unquote(match.group(0)).rstrip(_TRAILING_SENTENCE_PUNCTUATION))
     return refs
 
 
