@@ -136,6 +136,7 @@ class SlackChannel(Channel):
         self._allowed_users = _parse_allowed_users(config.get("allowed_users"))
         self._web_client_factory = config.get("web_client_factory")
         self._connection_web_clients: dict[str, tuple[str, Any]] = {}
+        self._file_client: httpx.AsyncClient | None = None
         configured_bot_user_id = config.get("bot_user_id")
         self._bot_user_id = str(configured_bot_user_id).lstrip("@") if configured_bot_user_id else None
 
@@ -176,6 +177,10 @@ class SlackChannel(Channel):
             web_client=self._web_client,
         )
         self._loop = asyncio.get_event_loop()
+
+        # Shared HTTP client for file downloads, created off the event loop
+        # during start() so TLS context is loaded before any downloads happen.
+        self._file_client = httpx.AsyncClient(timeout=httpx.Timeout(20.0))
 
         self._socket_client.socket_mode_request_listeners.append(self._on_socket_event)
 
@@ -225,6 +230,10 @@ class SlackChannel(Channel):
             finally:
                 if close_task.done() and self._socket_close_task is close_task:
                     self._socket_close_task = None
+        # Close the shared file download client
+        if self._file_client is not None:
+            await self._file_client.aclose()
+            self._file_client = None
         logger.info("Slack channel stopped")
 
     async def _close_socket_client(self, socket_client: Any, connect_future: asyncio.Future[None] | None) -> None:
@@ -685,15 +694,17 @@ class SlackChannel(Channel):
         """
         chunks: list[bytes] = []
         total = 0
-        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as client:
-            async with client.stream(
-                "GET",
-                url,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept-Encoding": "identity",
-                },
-            ) as response:
+        client = self._file_client
+        if client is None:
+            raise RuntimeError("Slack file client not initialized; call start() first")
+        async with client.stream(
+            "GET",
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept-Encoding": "identity",
+            },
+        ) as response:
                 response.raise_for_status()
                 encoding = (response.headers.get("content-encoding") or "").strip().lower()
                 if encoding and encoding != "identity":
