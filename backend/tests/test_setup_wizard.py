@@ -270,7 +270,7 @@ class TestBuildMinimalConfig:
     def test_gemini_uses_gemini_api_key_field(self):
         content = build_minimal_config(
             provider_use="langchain_google_genai:ChatGoogleGenerativeAI",
-            model_name="gemini-2.0-flash",
+            model_name="gemini-3.8-flash",
             display_name="Gemini",
             api_key_field="gemini_api_key",
             env_var="GEMINI_API_KEY",
