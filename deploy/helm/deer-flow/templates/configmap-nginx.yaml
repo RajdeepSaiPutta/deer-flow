@@ -288,21 +288,10 @@ data:
                 proxy_set_header X-Forwarded-Proto $forwarded_proto;
             }
 
-            # Provisioner (sandbox management). Omitted when the provisioner is
-            # disabled; /api/sandboxes then falls through to the catch-all /api/
-            # below and the gateway answers (404 / "sandbox not configured").
+            # # /api/sandboxes falls through to the catch-all /api/ below so the
+            # Gateway manages sandbox provisioning directly.
             {{- if .Values.provisioner.enabled }}
-            location /api/sandboxes {
-                proxy_pass http://provisioner_upstream;
-                proxy_http_version 1.1;
-                proxy_set_header Host $http_host;
-                proxy_set_header X-Real-IP $remote_addr;
-                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-                proxy_set_header X-Forwarded-Proto $forwarded_proto;
-            }
-            {{- end }}
-
-            # Audio recordings must reach the Gateway's bounded streaming reader.
+            {{- end }}Audio recordings must reach the Gateway's bounded streaming reader.
             location = /api/voice-input/transcribe {
                 proxy_pass http://gateway_upstream;
                 proxy_http_version 1.1;
