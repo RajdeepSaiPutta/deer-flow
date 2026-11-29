@@ -33,5 +33,5 @@ spec:
               service:
                 name: nginx
                 port:
-                  number: 2026
+                  number: {{ .Values.nginx.service.port }}
 {{- end -}}
