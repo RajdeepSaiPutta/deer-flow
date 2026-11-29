@@ -112,10 +112,19 @@ class WorkspaceSearchIndex:
                 await session.execute(text(f"DELETE FROM {_FTS} WHERE docid IN (SELECT id FROM {documents.name} WHERE owner=:owner AND thread_id=:thread_id)"), {"owner": owner, "thread_id": thread.thread_id})
             await session.execute(delete(documents).where(where))
             if messages:
-                await session.execute(
-                    insert(documents),
-                    [dict(owner=owner, thread_id=thread.thread_id, message_id=m.message_id, seq=m.seq, updated_at=thread.updated_at, normalized=m.text.casefold(), payload=json.dumps(asdict(m), ensure_ascii=False)) for m in messages],
-                )
+                # Use upsert for documents to prevent duplicates in concurrent scenarios
+                if self._engine.dialect.name == "postgresql":
+                    from sqlalchemy.dialects.postgresql import insert as pg_insert
+                    stmt = pg_insert(documents).values(
+                        [dict(owner=owner, thread_id=thread.thread_id, message_id=m.message_id, seq=m.seq, updated_at=thread.updated_at, normalized=m.text.casefold(), payload=json.dumps(asdict(m), ensure_ascii=False)) for m in messages]
+                    )
+                    await session.execute(stmt.on_conflict_do_update(index_elements=[documents.c.owner, documents.c.thread_id, documents.c.message_id, documents.c.seq], set_={"normalized": stmt.excluded.normalized, "payload": stmt.excluded.payload}))
+                else:
+                    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+                    stmt = sqlite_insert(documents).values(
+                        [dict(owner=owner, thread_id=thread.thread_id, message_id=m.message_id, seq=m.seq, updated_at=thread.updated_at, normalized=m.text.casefold(), payload=json.dumps(asdict(m), ensure_ascii=False)) for m in messages]
+                    )
+                    await session.execute(stmt.on_conflict_do_update(index_elements=[documents.c.owner, documents.c.thread_id, documents.c.message_id, documents.c.seq], set_={"normalized": stmt.excluded.normalized, "payload": stmt.excluded.payload}))
                 if self._fts:
                     await session.execute(text(f"INSERT INTO {_FTS}(docid, normalized) SELECT id, normalized FROM {documents.name} WHERE owner=:owner AND thread_id=:thread_id"), {"owner": owner, "thread_id": thread.thread_id})
             from sqlalchemy.dialects.postgresql import insert as pg_insert
