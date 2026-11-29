@@ -82,6 +82,12 @@ class ArtifactCaptureMiddleware(AgentMiddleware[AgentState]):
     def _thread_id(self, runtime: Runtime | None) -> str:
         context = getattr(runtime, "context", None)
         tid = context.get("thread_id") if isinstance(context, dict) else None
+        if tid:
+            return str(tid)
+        # Fallback to configurable field in runtime.config (LangGraph RunnableConfig)
+        config = getattr(runtime, "config", None)
+        configurable = config.get("configurable") if isinstance(config, dict) else None
+        tid = configurable.get("thread_id") if isinstance(configurable, dict) else None
         return str(tid) if tid else ""
 
     def _capture(self, state: AgentState, runtime: Runtime | None) -> dict | None:
