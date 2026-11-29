@@ -183,7 +183,10 @@ imagePullSecrets:
 
 {{/* Name of the postgres StatefulSet/Service. */}}
 {{- define "deer-flow.postgresFullname" -}}
-{{- printf "%s-postgres" (include "deer-flow.fullname" .) -}}
+{{- $fullname := include "deer-flow.fullname" . -}}
+{{- $suffix := "-postgres" -}}
+{{- $maxBase := sub 63 (len $suffix) -}}
+{{- printf "%s%s" (trunc $maxBase $fullname) $suffix -}}
 {{- end -}}
 
 {{/* Name of the operator-managed postgres Secret, or empty when the chart owns
@@ -212,7 +215,10 @@ imagePullSecrets:
 
 {{/* Name of the redis StatefulSet/Service. */}}
 {{- define "deer-flow.redisFullname" -}}
-{{- printf "%s-redis" (include "deer-flow.fullname" .) -}}
+{{- $fullname := include "deer-flow.fullname" . -}}
+{{- $suffix := "-redis" -}}
+{{- $maxBase := sub 63 (len $suffix) -}}
+{{- printf "%s%s" (trunc $maxBase $fullname) $suffix -}}
 {{- end -}}
 
 {{/* Name of the Secret holding the redis stream-bridge URL (key `redis-url`,
