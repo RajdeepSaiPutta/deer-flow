@@ -359,7 +359,12 @@ async def run_trash_retention_sweep(
             report.purged += 1
     if include_reconciliation:
         rows = await repo.list_all_for_sweep(user_id=user_id)
-        guard_cutoff = now - _ORPHAN_GUARD
-        await await_drained(run_file_io(_reconcile_storage, paths, user_id=user_id, rows=rows, guard_cutoff=guard_cutoff, report=report))
-        await await_drained(run_file_io(_reconcile_rows, paths, rows=rows, guard_cutoff=guard_cutoff, report=report))
+        # Skip reconciliation if the database is fresh (no documents).
+        # This prevents the sweep from deleting files that are still referenced
+        # in the original database when the gateway starts from a different
+        # working directory with a fresh SQLite database.
+        if rows:
+            guard_cutoff = now - _ORPHAN_GUARD
+            await await_drained(run_file_io(_reconcile_storage, paths, user_id=user_id, rows=rows, guard_cutoff=guard_cutoff, report=report))
+            await await_drained(run_file_io(_reconcile_rows, paths, rows=rows, guard_cutoff=guard_cutoff, report=report))
     return report
