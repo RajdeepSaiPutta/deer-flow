@@ -662,7 +662,7 @@ def _clean_human_message_for_regenerate(message: Any) -> dict[str, Any]:
 def _clean_human_message_for_edit(message: Any, *, replacement_id: str, replacement_text: str) -> dict[str, Any]:
     source_kwargs = _message_additional_kwargs(message)
     additional_kwargs: dict[str, Any] = {}
-    for key in ("files", "referenced_message_contexts"):
+    for key in ("files", "referenced_message_contexts", "skill_references"):
         if key in source_kwargs:
             additional_kwargs[key] = deepcopy(source_kwargs[key])
 
