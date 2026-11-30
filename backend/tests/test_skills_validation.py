@@ -344,3 +344,35 @@ class TestSplitSkillMarkdownBom:
         assert parts.metadata["name"] == "my-skill"
         assert parts.frontmatter_text == "name: my-skill\ndescription: A valid skill"
         assert parts.body == "Body\n"
+
+
+class TestDuplicateFrontmatterKeys:
+    def test_duplicate_key_is_rejected(self, tmp_path):
+        """Duplicate keys in frontmatter are rejected with a clear error."""
+        skill_dir = _write_skill(
+            tmp_path,
+            "---\nname: my-skill\ndescription: A skill\nname: other-name\n---\n\nBody\n",
+        )
+        valid, msg, name = _validate_skill_frontmatter(skill_dir)
+        assert valid is False
+        assert "Duplicate key" in msg
+
+    def test_duplicate_key_in_nested_mapping_is_rejected(self, tmp_path):
+        """Duplicate keys in nested mappings are also rejected."""
+        skill_dir = _write_skill(
+            tmp_path,
+            "---\nname: my-skill\ndescription: A skill\nrequired-secrets:\n  - name: TOKEN\n    optional: true\n    optional: false\n---\n\nBody\n",
+        )
+        valid, msg, name = _validate_skill_frontmatter(skill_dir)
+        assert valid is False
+        assert "Duplicate key" in msg
+
+    def test_duplicate_key_error_mentions_the_key(self, tmp_path):
+        """The error message mentions which key was duplicated."""
+        skill_dir = _write_skill(
+            tmp_path,
+            "---\nname: my-skill\ndescription: A skill\ndescription: Another description\n---\n\nBody\n",
+        )
+        valid, msg, name = _validate_skill_frontmatter(skill_dir)
+        assert valid is False
+        assert "description" in msg
