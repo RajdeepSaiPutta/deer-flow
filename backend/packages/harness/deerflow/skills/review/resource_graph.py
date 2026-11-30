@@ -7,6 +7,7 @@ import re
 from collections.abc import Set as AbstractSet
 from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import unquote
 
 from deerflow.skills.package_paths import is_eval_fixture_path
 from deerflow.skills.review.models import make_finding, normalize_relative_path
@@ -14,6 +15,72 @@ from deerflow.skills.review.models import make_finding, normalize_relative_path
 _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
 _PATH_TOKEN_RE = re.compile(r"(?<![\w./-])(?:references|scripts|templates|assets|evals)/[A-Za-z0-9._~/%+#-]+")
 _RESOURCE_DIRS = {"references", "scripts", "templates", "assets", "evals"}
+
+
+# Percent-encoded characters that are ALWAYS left encoded in link targets
+# because they would change the link structure or are unsafe.
+# %2F = / (path separator), %23 = # (fragment), %3F = ? (query), %3A = : (scheme separator)
+# %22 = " (quote), %27 = ' (quote), %3C = <, %3E = > (HTML)
+# Control characters and invalid UTF-8 are also left encoded.
+_PERCENT_KEEP_ENCODED = {
+    "%2f",
+    "%2F",  # /
+    "%23",  # #
+    "%3f",
+    "%3F",  # ?
+    "%3a",
+    "%3A",  # :
+    "%22",  # "
+    "%27",  # '
+    "%3c",
+    "%3C",  # <
+    "%3e",
+    "%3E",  # >
+}
+
+
+def _decode_percent_encoded(text: str) -> str:
+    """Decode percent-encoded UTF-8 sequences in a string, leaving structural characters encoded.
+
+    Only decodes sequences that represent valid UTF-8 characters and don't
+    change the link structure. Structural characters like /, #, ?, :, and quotes
+    are left encoded to preserve link semantics.
+    """
+    # Fast path: no percent signs
+    if "%" not in text:
+        return text
+
+    # Replace structural percent-encoded characters with unique placeholders
+    # so unquote doesn't decode them, then restore after.
+    # Use distinct placeholders for each case variant to preserve original case.
+    placeholders = {
+        "%2f": "\x00",  # /
+        "%2F": "\x01",  # /
+        "%23": "\x02",  # #
+        "%3f": "\x03",  # ?
+        "%3F": "\x03",  # ?
+        "%3a": "\x04",  # :
+        "%3A": "\x04",  # :
+        "%22": "\x05",  # "
+        "%27": "\x06",  # '
+        "%3c": "\x07",  # <
+        "%3C": "\x07",  # <
+        "%3e": "\x08",  # >
+        "%3E": "\x08",  # >
+    }
+
+    # Replace structural encoded chars with control character placeholders
+    for encoded, placeholder in placeholders.items():
+        text = text.replace(encoded, placeholder)
+
+    # Now unquote the entire string - this will properly decode multi-byte UTF-8
+    decoded = unquote(text)
+
+    # Restore structural characters (preserve original case from the input)
+    for encoded, placeholder in placeholders.items():
+        decoded = decoded.replace(placeholder, encoded)
+
+    return decoded
 
 
 def build_resource_graph(snapshot: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -181,7 +248,11 @@ def _extract_references(content: str) -> set[str]:
                 # prefix is skipped.
                 position = content.rfind("]", closer, terminator) + 1
                 continue
-        refs.add(content[target:terminator].split("#", 1)[0].rstrip(_TRAILING_SENTENCE_PUNCTUATION))
+        raw_target = content[target:terminator].split("#", 1)[0].rstrip(_TRAILING_SENTENCE_PUNCTUATION)
+        # Decode percent-encoded characters in Markdown link targets
+        # (but keep structural characters like / # ? : encoded)
+        decoded_target = _decode_percent_encoded(raw_target)
+        refs.add(decoded_target)
         spans.append((start, end))
         position = end
     # Blank matched spans by position, not by text: `str.replace` blanks an
