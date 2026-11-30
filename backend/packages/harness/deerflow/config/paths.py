@@ -396,9 +396,13 @@ class Paths:
             ValueError: If `thread_id` or `user_id` contains unsafe characters (path
                         separators or `..`) that could cause directory traversal.
         """
+        # Normalize to lowercase to prevent case-insensitive filesystem collisions
+        # (Issue #8823: deleting one thread removed another thread's attachments
+        # when their IDs differed only in case).
+        normalized_thread_id = _validate_thread_id(thread_id).lower()
         if user_id is not None:
-            return self.user_dir(user_id) / "threads" / _validate_thread_id(thread_id)
-        return self.base_dir / "threads" / _validate_thread_id(thread_id)
+            return self.user_dir(user_id) / "threads" / normalized_thread_id
+        return self.base_dir / "threads" / normalized_thread_id
 
     def sandbox_work_dir(self, thread_id: str, *, user_id: str | None = None) -> Path:
         """
