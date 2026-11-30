@@ -37,6 +37,11 @@ continuation allowance, once even after recovery. Other blockers, no-progress li
 and hard stops remain effective. Goal replacement, clearing and thread deletion
 suppress pending work; a failed, cancelled or hard-stopped source Run cannot restart.
 
+A failed or hard-stopped source Run suppresses the follow-up of the batches it
+launched, but never cancels them. The batch was already accepted and reported as
+independent work, so its items keep running and only the continuation that
+depended on the failed turn is dropped.
+
 ## Authority, cancellation and recovery
 
 Each Gateway batch item rechecks its owner before tool discovery and again after
