@@ -66,6 +66,36 @@ async def test_cancel_wins_over_an_inflight_followup_receipt(repo):
 
 
 @pytest.mark.asyncio
+async def test_suppressing_a_continuation_keeps_the_batch_running(repo):
+    now = await completed_batch(repo)
+    assert await repo.suppress_batch_continuation("batch", user_id="owner")
+    public = await repo.get_batch("batch", user_id="owner")
+    assert public["continuation_status"] == "suppressed"
+    # The batch itself keeps its result and stays out of the cancel path.
+    assert public["status"] == "completed"
+    assert public["counts"]["succeeded"] == 1
+    assert await repo.claim_continuations(now=now, lease_owner="worker", lease_seconds=30) == []
+    # A second suppression is a no-op.
+    assert not await repo.suppress_batch_continuation("batch", user_id="owner")
+
+
+@pytest.mark.asyncio
+async def test_suppressing_a_continuation_wins_over_an_inflight_claim(repo):
+    now = await completed_batch(repo)
+    assert len(await repo.claim_continuations(now=now, lease_owner="first", lease_seconds=30)) == 1
+    assert await repo.suppress_batch_continuation("batch", user_id="owner")
+    assert not await repo.finish_continuation("batch", lease_owner="first", status="dispatched", run_id="late")
+    assert (await repo.get_batch("batch", user_id="owner"))["continuation_status"] == "suppressed"
+
+
+@pytest.mark.asyncio
+async def test_suppressing_a_continuation_requires_the_owner(repo):
+    await completed_batch(repo)
+    assert not await repo.suppress_batch_continuation("batch", user_id="someone-else")
+    assert (await repo.get_batch("batch", user_id="owner"))["continuation_status"] == "pending"
+
+
+@pytest.mark.asyncio
 async def test_deferred_continuations_yield_to_other_conversations_after_reopen(repo):
     for index in range(17):
         await create(

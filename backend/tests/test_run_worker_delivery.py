@@ -1536,19 +1536,18 @@ async def test_approval_pause_bypasses_terminal_goal_delivery_and_batch_completi
             assert run_id == record.run_id
             return [{"id": "batch-1", "user_id": user_id}]
 
-        async def suppress_thread_continuations(self, _thread_id, *, goal_created_at):
-            requested_followups["batch-1"] = f"suppressed:{goal_created_at}"
-
-    class BatchService:
-        async def cancel_batch(self, *, batch_id, user_id):
+        async def suppress_batch_continuation(self, batch_id, *, user_id):
             assert batch_id == "batch-1"
             assert user_id == record.user_id
-            requested_followups.pop(batch_id, None)
+            requested_followups["batch-1"] = "suppressed"
+
+        async def suppress_thread_continuations(self, _thread_id, *, goal_created_at):
+            requested_followups["batch-1"] = f"suppressed:{goal_created_at}"
 
     batch_app = SimpleNamespace(
         state=SimpleNamespace(
             subagent_batch_repo=BatchRepo(),
-            subagent_batch_service=BatchService(),
+            subagent_batch_service=SimpleNamespace(),
             checkpointer=checkpointer,
         )
     )
