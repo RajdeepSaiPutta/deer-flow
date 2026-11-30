@@ -29,6 +29,7 @@ Launch modes:
 | `deerflow --print "question"` | Headless one-shot answer to stdout; on failure a concise stderr line and exit 1 |
 | `deerflow --json "question"` | Headless newline-delimited `StreamEvent`s; on failure one terminal `{"type": "error"}` record and exit 1 |
 | `deerflow --recursion-limit 250 --print "question"` | Set the headless agent-loop super-step limit |
+| `deerflow threads list` | List recent threads; `--limit N`, `--sort created_at\|updated_at`, `--json` |
 | `echo "q" \| deerflow --print` | Read the message from stdin |
 | `DEER_FLOW_TUI=1 deerflow` | Force the TUI via environment |
 | `DEER_FLOW_TUI_TRANSPARENT=1 deerflow` | Persist terminal-background rendering via environment |

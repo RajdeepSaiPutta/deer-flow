@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 _UNSET = object()
 
-Mode = Literal["tui", "print", "json", "headless-help"]
+Mode = Literal["tui", "print", "json", "headless-help", "threads"]
 
 
 @dataclass
@@ -36,6 +36,10 @@ class LaunchPlan:
     transparent: bool = False
     recursion_limit: int | None = None
     reason: str = ""
+    # ``threads list`` options (only meaningful when ``mode == "threads"``).
+    threads_limit: int = 10
+    threads_sort: str = "created_at"
+    threads_json: bool = False
 
 
 def _positive_int(value: str) -> int:
@@ -100,6 +104,42 @@ def _strip_chat(argv: Sequence[str]) -> list[str]:
     return argv
 
 
+def _strip_threads(argv: Sequence[str]) -> tuple[bool, list[str]]:
+    """Split a leading ``threads`` subcommand off ``argv``.
+
+    The top-level parser keeps ``message`` as a positional ``nargs="*"``, so a
+    real subparser would swallow ordinary prompts. Intercepting the prefix
+    before the main parser runs keeps ``deerflow "hello world"`` working.
+
+    Returns:
+        Tuple of (is_threads_command, remaining_argv)
+    """
+    argv = list(argv)
+    if argv and argv[0] == "threads":
+        return True, argv[1:]
+    return False, argv
+
+
+def _build_threads_parser() -> argparse.ArgumentParser:
+    """Build the parser for the ``deerflow threads`` subcommand group."""
+    parser = argparse.ArgumentParser(
+        prog="deerflow threads",
+        description="Thread management commands.",
+        add_help=True,
+    )
+    threads_sub = parser.add_subparsers(dest="threads_cmd", metavar="THREADS_CMD", required=True)
+    list_parser = threads_sub.add_parser("list", help="list recent threads")
+    list_parser.add_argument("--limit", type=_positive_int, default=10, metavar="N", help="max threads to show (default: 10)")
+    list_parser.add_argument(
+        "--sort",
+        choices=["created_at", "updated_at"],
+        default="created_at",
+        help="sort threads by creation time or last update (default: created_at)",
+    )
+    list_parser.add_argument("--json", action="store_true", help="emit the thread list as JSON")
+    return parser
+
+
 def _headless_message(parser: argparse.ArgumentParser, flag: str, values: list[str], positional: str | None) -> str | None:
     """Return the words after a ``--print``/``--json`` flag, or else the positional words.
 
@@ -124,6 +164,20 @@ def plan_launch(
     env: dict[str, str],
 ) -> LaunchPlan:
     """Decide what surface to launch. Pure: no I/O, no client construction."""
+    # ``threads`` is a real subcommand group, but the top-level parser keeps
+    # ``message`` positional, so intercept the prefix before parsing.
+    is_threads, remaining = _strip_threads(argv)
+    if is_threads:
+        threads_args = _build_threads_parser().parse_args(remaining)
+        if threads_args.threads_cmd == "list":
+            return LaunchPlan(
+                mode="threads",
+                threads_limit=threads_args.limit,
+                threads_sort=threads_args.sort,
+                threads_json=threads_args.json,
+            )
+        # ``required=True`` on the subparsers makes an unknown command an error.
+
     parser = build_parser()
     args = parser.parse_args(_strip_chat(argv))
     positional = " ".join(args.message).strip() or None
@@ -220,7 +274,8 @@ deerflow — DeerFlow terminal workbench
   deerflow --json "question"    stream newline-delimited JSON events
   deerflow --recursion-limit N --print "question"
                               set the headless agent-loop super-step limit
-  deerflow extensions --help  install and manage trusted Python extensions
+  deerflow extensions --help    install and manage trusted Python extensions
+  deerflow threads list         list recent threads (--limit, --sort, --json)
   echo "question" | deerflow --print
 
   --print and --json exit 1 when the run fails, including an LLM error.
@@ -251,6 +306,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         stdout_isatty=sys.stdout.isatty(),
         env=dict(os.environ),
     )
+
+    if plan.mode == "threads":
+        return _run_threads_list(plan)
 
     if plan.mode == "headless-help":
         if plan.reason:
@@ -407,6 +465,66 @@ def _run_tui(plan: LaunchPlan) -> int:
             return 0
         raise
     return run_tui(plan)
+
+
+def _format_timestamp(value: object, *, fmt: str) -> str | None:
+    """Render a checkpoint timestamp, or ``None`` when it is missing/unparsable."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    from datetime import datetime
+
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.strftime(fmt)
+
+
+def _run_threads_list(plan: LaunchPlan) -> int:
+    """Print the most recent threads, newest first."""
+    try:
+        from .session import open_session
+    except Exception as exc:  # noqa: BLE001
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    # Listing only reads the checkpointer, so skip the threads_meta writer and
+    # its background DB loop/engine.
+    session = open_session(persistence=False)
+    try:
+        threads = session.list_threads(limit=plan.threads_limit, sort_by=plan.threads_sort)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        session.close()
+
+    if plan.threads_json:
+        payload = [
+            {
+                "thread_id": thread.get("thread_id"),
+                "title": thread.get("title"),
+                "created_at": thread.get("created_at"),
+                "updated_at": thread.get("updated_at"),
+                "latest_checkpoint_id": thread.get("latest_checkpoint_id"),
+            }
+            for thread in threads
+        ]
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+
+    if not threads:
+        print("No threads found.")
+        return 0
+
+    for thread in threads:
+        created = _format_timestamp(thread.get("created_at"), fmt="%Y-%m-%d %H:%M")
+        updated = _format_timestamp(thread.get("updated_at"), fmt="%Y-%m-%d %H:%M")
+        title = thread.get("title") or "(untitled)"
+        thread_id = thread.get("thread_id") or ""
+        print(f"{thread_id}  {title}")
+        print(f"    created: {created or 'unknown'}    updated: {updated or 'unknown'}")
+    return 0
 
 
 if __name__ == "__main__":

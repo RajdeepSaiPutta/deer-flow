@@ -66,6 +66,15 @@ class Session:
     def recent_threads(self, limit: int = 20) -> list[dict]:
         return self.client.list_threads(limit=limit).get("thread_list", [])
 
+    def list_threads(self, limit: int = 10, sort_by: str = "created_at") -> list[dict]:
+        """List recent threads, newest first.
+
+        Args:
+            limit: Maximum number of threads to return.
+            sort_by: ``"created_at"`` or ``"updated_at"``.
+        """
+        return self.client.list_threads(limit=limit, sort_by=sort_by).get("thread_list", [])
+
     def close(self) -> None:
         """Stop the background DB loop and dispose the engine (best-effort)."""
         loop = self._loop
