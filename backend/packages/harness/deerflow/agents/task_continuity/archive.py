@@ -147,6 +147,11 @@ def capture(state: dict, runtime, messages, config) -> dict:
         path, owner = scope(runtime)
         old = reachable(state, owner)
         sources = records(messages, config.max_record_chars)
+        if not sources:
+            # No archivable sources (e.g. only images/empty messages): keep the
+            # existing archive instead of creating an empty batch that would
+            # evict the previous one (Issue #8830).
+            return {**history, "status": "available"}
         omitted = max(0, len(sources) - config.max_records_per_batch)
         sources = sources[-config.max_records_per_batch :]
         batch = digest([owner, sources])
