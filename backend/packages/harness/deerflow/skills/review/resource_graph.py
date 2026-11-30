@@ -248,7 +248,9 @@ def _extract_references(content: str) -> set[str]:
                 # prefix is skipped.
                 position = content.rfind("]", closer, terminator) + 1
                 continue
-        raw_target = content[target:terminator].split("#", 1)[0].rstrip(_TRAILING_SENTENCE_PUNCTUATION)
+        raw_target = content[target:terminator]
+        # Strip URL query and fragment — they are not part of the package path
+        raw_target = raw_target.split("?", 1)[0].split("#", 1)[0].rstrip(_TRAILING_SENTENCE_PUNCTUATION)
         # Decode percent-encoded characters in Markdown link targets
         # (but keep structural characters like / # ? : encoded)
         decoded_target = _decode_percent_encoded(raw_target)
