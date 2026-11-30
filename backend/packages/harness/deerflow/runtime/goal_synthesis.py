@@ -201,11 +201,11 @@ def _parse_synthesis_response(text: str) -> str:
     """Parse the synthesis model's JSON verdict into a normalized objective."""
     candidate = strip_markdown_code_fence(strip_think_blocks_outside_json_strings(text or ""))
     start = candidate.find("{")
-    end = candidate.rfind("}")
-    if start == -1 or end <= start:
+    if start == -1:
         raise GoalSynthesisError("Goal synthesis response did not contain a JSON object.")
     try:
-        payload = json.loads(candidate[start : end + 1])
+        decoder = json.JSONDecoder()
+        payload, _ = decoder.raw_decode(candidate[start:])
     except ValueError as exc:
         raise GoalSynthesisError("Goal synthesis response was not valid JSON.") from exc
     if not isinstance(payload, dict):

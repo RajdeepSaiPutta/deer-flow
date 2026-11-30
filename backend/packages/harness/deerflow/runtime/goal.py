@@ -170,11 +170,11 @@ def parse_goal_evaluation_response(text: str, *, require_assumption_attribution:
     """Parse the evaluator's JSON object response."""
     candidate = _strip_markdown_code_fence(_strip_think_blocks_outside_json_strings(text))
     start = candidate.find("{")
-    end = candidate.rfind("}")
-    if start == -1 or end == -1 or end <= start:
+    if start == -1:
         raise ValueError("Goal evaluator response did not contain a JSON object.")
     try:
-        payload = json.loads(candidate[start : end + 1])
+        decoder = json.JSONDecoder()
+        payload, _ = decoder.raw_decode(candidate[start:])
     except Exception as exc:
         raise ValueError("Goal evaluator response was not valid JSON.") from exc
     if not isinstance(payload, dict):

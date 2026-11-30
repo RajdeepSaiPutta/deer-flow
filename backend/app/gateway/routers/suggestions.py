@@ -46,12 +46,11 @@ def _parse_json_string_list(text: str) -> list[str] | None:
     candidate = _strip_think_blocks_outside_json_strings(text)
     candidate = _strip_markdown_code_fence(candidate)
     start = candidate.find("[")
-    end = candidate.rfind("]")
-    if start == -1 or end == -1 or end <= start:
+    if start == -1:
         return None
-    candidate = candidate[start : end + 1]
     try:
-        data = json.loads(candidate)
+        decoder = json.JSONDecoder()
+        data, _ = decoder.raw_decode(candidate[start:])
     except Exception:
         return None
     if not isinstance(data, list):
