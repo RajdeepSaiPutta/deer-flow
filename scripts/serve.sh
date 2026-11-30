@@ -430,9 +430,11 @@ DETECT_PYTHON="$(_pick_python || true)"
 #   - detector crashes (e.g. unexpected Python error).
 # `|| true` keeps `set -e` from killing dev startup on a detector failure;
 # the result is just an empty UV_EXTRAS_FLAGS, which means "no extras".
+# Run the detector from the backend directory so it resolves config paths
+# relative to the Gateway working directory (Issue #8812).
 UV_EXTRAS_FLAGS=""
 if [ -n "$DETECT_PYTHON" ]; then
-    UV_EXTRAS_FLAGS=$("$DETECT_PYTHON" "$REPO_ROOT/scripts/detect_uv_extras.py" || { echo "[serve.sh] detect_uv_extras.py failed (exit $?) — proceeding without extras" >&2; echo ""; })
+    UV_EXTRAS_FLAGS=$(cd backend && "$DETECT_PYTHON" "$REPO_ROOT/scripts/detect_uv_extras.py" || { echo "[serve.sh] detect_uv_extras.py failed (exit $?) — proceeding without extras" >&2; echo ""; })
 fi
 
 if ! $SKIP_INSTALL; then
