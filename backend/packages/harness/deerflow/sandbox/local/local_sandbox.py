@@ -1369,18 +1369,46 @@ class LocalSandbox(Sandbox):
                     selected: list[str] = []
                     bytes_read = 0
                     line_number = 1
-                    # Binary readline splits only at LF. Count the bytes in
-                    # skipped lines and cap even an unterminated line.
+
+                    def _split_mixed_endings(line_bytes: bytes) -> list[bytes]:
+                        """Split a line read by readline() on standalone CR endings.
+
+                        readline() splits only at LF. If the file uses CR or CRLF
+                        line endings, readline() will not split at standalone CR.
+                        This helper splits on CR while preserving CRLF as a single ending.
+                        """
+                        parts: list[bytes] = []
+                        buf = line_bytes
+                        while True:
+                            cr_idx = buf.find(b"\r")
+                            if cr_idx == -1:
+                                parts.append(buf)
+                                break
+                            if cr_idx + 1 < len(buf) and buf[cr_idx + 1 : cr_idx + 2] == b"\n":
+                                # CRLF: readline() already returned the full line including CRLF.
+                                # This is the end of the line - include it and stop.
+                                parts.append(buf)
+                                break
+                            else:
+                                # Standalone CR: split here
+                                parts.append(buf[: cr_idx + 1])
+                                buf = buf[cr_idx + 1 :]
+                        return parts
+
                     while end_line is None or line_number <= end_line:
                         line = f.readline(limit - bytes_read + 1)
                         if not line:
                             break
                         bytes_read += len(line)
                         check_size(bytes_read)
-                        text = line.decode("utf-8")
-                        if line_number >= start:
-                            selected.append(text.rstrip("\r\n"))
-                        line_number += 1
+                        parts = _split_mixed_endings(line)
+                        for part in parts:
+                            text = part.decode("utf-8")
+                            if line_number >= start:
+                                selected.append(text.rstrip("\r\n"))
+                            line_number += 1
+                            if end_line is not None and line_number > end_line:
+                                break
                     # A short slice may end before the bytes appended by a writer.
                     check_size(os.fstat(f.fileno()).st_size)
                     content = "\n".join(selected)
