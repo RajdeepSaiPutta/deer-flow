@@ -520,6 +520,38 @@ class SubagentBatchRepository:
             rows = (await session.execute(select(SubagentBatchRow).where(SubagentBatchRow.run_id == run_id, SubagentBatchRow.continuation_status.in_(("pending", "dispatching"))))).scalars().all()
             return [self._execution_batch_dict(row) for row in rows]
 
+    async def suppress_batch_continuation(self, batch_id: str, *, user_id: str) -> bool:
+        """Suppress only the automatic follow-up of one batch.
+
+        The batch keeps running: a submission the model was told is independent
+        must not lose its items because the launching run failed afterwards.
+        The execution fence is bumped so an in-flight follow-up claim observes
+        the suppression instead of dispatching a stale continuation.
+
+        Returns:
+            True when a pending/dispatching continuation was suppressed.
+        """
+        async with self._sf() as session:
+            changed = await session.execute(
+                update(SubagentBatchRow)
+                .where(
+                    SubagentBatchRow.id == batch_id,
+                    SubagentBatchRow.user_id == user_id,
+                    SubagentBatchRow.continuation_status.in_(("pending", "dispatching")),
+                )
+                .values(continuation_status="suppressed", updated_at=datetime.now(UTC))
+                .execution_options(synchronize_session=False)
+            )
+            if changed.rowcount == 1:
+                await session.execute(
+                    update(ExtensionExecutionLeaseRow)
+                    .where(ExtensionExecutionLeaseRow.namespace == BATCH_CONTINUATION_NAMESPACE, ExtensionExecutionLeaseRow.resource_id == batch_id)
+                    .values(expires_at=0, epoch=ExtensionExecutionLeaseRow.epoch + 1)
+                    .execution_options(synchronize_session=False)
+                )
+            await session.commit()
+            return changed.rowcount == 1
+
     async def continuation_run_id(self, batch_id: str, *, user_id: str) -> str | None:
         async with self._sf() as session:
             return await session.scalar(select(RunRow.run_id).where(RunRow.user_id == user_id, RunRow.idempotency_key == batch_continuation_key(batch_id)))
