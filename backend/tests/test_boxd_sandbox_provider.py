@@ -14,6 +14,7 @@ import errno
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -31,6 +32,10 @@ from deerflow.config.paths import Paths
 from deerflow.sandbox.identity import derive_sandbox_scope_token
 
 posix_only = pytest.mark.skipif(os.name != "posix", reason="runs generated scripts with the local bash")
+
+# Skip on macOS when GNU timeout is not available
+timeout_available = shutil.which("timeout") is not None
+timeout_only = pytest.mark.skipif(not timeout_available, reason="requires GNU timeout")
 
 # ── Fake boxd SDK ────────────────────────────────────────────────────────
 
@@ -841,6 +846,7 @@ def test_timed_out_command_keeps_partial_output_and_exit_124(installed) -> None:
 
 
 @posix_only
+@timeout_only
 def test_exit_code_and_streams_are_reported(installed) -> None:
     _, fake = installed
     fake.local_shell = True
