@@ -622,6 +622,11 @@ export function onceRunAtInstant(runAt: string, timezone: string): string {
     }
   }
   if (!value || /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value)) {
+    // Normalize hour-only UTC offset (e.g. +08) to +08:00 so downstream
+    // parsing and display logic sees a consistent ISO instant.
+    if (/^[+-]\d{2}$/.test(value.slice(-3))) {
+      return value + ":00";
+    }
     return value;
   }
   const local =
