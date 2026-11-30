@@ -27,7 +27,7 @@ from deerflow.authz.sandbox_authz import (
 )
 from deerflow.config import get_app_config
 from deerflow.config.paths import VIRTUAL_PATH_PREFIX, SkillSandboxScope
-from deerflow.constants import DEFAULT_SKILLS_CONTAINER_PATH, WRITE_ELISION_PLACEHOLDER_TEMPLATE
+from deerflow.constants import _ELIDED_PAYLOAD_TEMPLATE, DEFAULT_SKILLS_CONTAINER_PATH, WRITE_ELISION_PLACEHOLDER_TEMPLATE
 from deerflow.runtime.secret_context import read_active_secrets
 from deerflow.runtime.user_context import resolve_runtime_user_id
 from deerflow.sandbox.command_scope import command_owner
@@ -3495,18 +3495,38 @@ read_file_tool.coroutine = _read_file_tool_async
 
 
 def _reject_elision_placeholder_content(content: str) -> str | None:
-    """Reject a complete framework placeholder, allowing surrounding whitespace."""
+    """Reject a complete framework placeholder, allowing surrounding whitespace.
+
+    Checks both the tool-output budget middleware's elision placeholder
+    (`[content elided: …]`) and the read-before-write middleware's
+    placeholder (`[payload elided: …]`). The latter covers ``write_file``
+    and ``str_replace`` (their tool names are substituted at elision time).
+    """
+    # Check WRITE_ELISION_PLACEHOLDER_TEMPLATE: [content elided: {chars} chars; ...]
     pattern = re.escape(WRITE_ELISION_PLACEHOLDER_TEMPLATE).replace(re.escape("{chars}"), r"[0-9]+")
-    if re.fullmatch(pattern, content.strip()) is None:
-        return None
-    return (
-        "Error: write_file content is the tool-output elision placeholder, which is "
-        "framework-generated history text rather than file content. Nothing was written. "
-        "The placeholder stands in for a write_file payload that the harness removed from "
-        "the model-bound request because a later read or write superseded it; the real "
-        "content is the file on disk. Call read_file on the target path and write the "
-        "actual content."
-    )
+    if re.fullmatch(pattern, content.strip()) is not None:
+        return (
+            "Error: write_file content is the tool-output elision placeholder, which is "
+            "framework-generated history text rather than file content. Nothing was written. "
+            "The placeholder stands in for a write_file payload that the harness removed from "
+            "the model-bound request because a later read or write superseded it; the real "
+            "content is the file on disk. Call read_file on the target path and write the "
+            "actual content."
+        )
+
+    # Check _ELIDED_PAYLOAD_TEMPLATE: [payload elided: {chars} chars; this {tool_name} call was blocked...]
+    # tool_name can be write_file or str_replace
+    payload_pattern = re.escape(_ELIDED_PAYLOAD_TEMPLATE).replace(re.escape("{chars}"), r"[0-9]+").replace(re.escape("{tool_name}"), r"(write_file|str_replace)")
+    if re.fullmatch(payload_pattern, content.strip()) is not None:
+        return (
+            "Error: write_file content is the read-before-write gate's elision placeholder, "
+            "which is framework-generated history text rather than file content. Nothing was "
+            "written. The placeholder stands in for a write_file/str_replace payload that was "
+            "blocked because the target file existed and had not been read; the real content "
+            "is the file on disk. Call read_file on the target path and write the actual content."
+        )
+
+    return None
 
 
 def _effective_write_file_max_bytes() -> int:
@@ -3824,6 +3844,13 @@ def str_replace_tool(
     READ-BEFORE-WRITE (issue #3857): you must have read the file's CURRENT
     version with read_file first; any write invalidates earlier reads.
 
+    PLACEHOLDER GUARD (issue #8832):
+    A call whose ``new_str`` is a framework elision placeholder is rejected.
+    That text is framework-owned history compression, never file content: the
+    model occasionally copies it out of its own elided history and submits it
+    as a replacement, which silently replaces real text with a ~200-byte
+    placeholder. Re-read the source and write the actual content instead.
+
     Args:
         path: The **absolute** path to the file to replace the substring in.
         old_str: The substring to replace.
@@ -3831,6 +3858,9 @@ def str_replace_tool(
         description: Optional short explanation of this replacement shown in the UI.
         replace_all: Whether to replace all occurrences of the substring. If False, only the first occurrence will be replaced. Default is False.
     """
+    placeholder_error = _reject_elision_placeholder_content(new_str)
+    if placeholder_error is not None:
+        return placeholder_error.replace("write_file content is", "str_replace new_str is")
     try:
         sandbox = ensure_sandbox_initialized(runtime)
         ensure_thread_directories_exist(runtime)

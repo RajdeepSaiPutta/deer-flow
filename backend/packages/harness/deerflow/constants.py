@@ -11,6 +11,16 @@ DEFAULT_SKILLS_CONTAINER_PATH = "/mnt/skills"
 # one string so the wording cannot drift out of sync with the guard.
 WRITE_ELISION_PLACEHOLDER_TEMPLATE = "[content elided: {chars} chars; this write_file call succeeded and the file was read or modified again afterwards, so the on-disk file is the current version; call read_file on its path to see it]"
 
+# Framework-owned placeholder the read-before-write middleware substitutes for
+# an elided payload in the model-bound request (issue #5328), and which
+# ``write_file`` and ``str_replace`` refuse to write back out (issue #8832).
+# The model occasionally imitates its own elided history and submits the
+# placeholder as content, leaving a single-line file; a rejection the model
+# can act on is better than a silent overwrite. The template covers both
+# ``write_file`` and ``str_replace`` (their tool names are substituted at
+# elision time), so the guard uses a regex with a tool-name alternation.
+_ELIDED_PAYLOAD_TEMPLATE = "[payload elided: {chars} chars; this {tool_name} call was blocked by the read-before-write gate and nothing was written]"
+
 # Host-only per-run capability. Keep this dependency-free: the runtime worker
 # must not initialize the tool/subagent packages while importing this key.
 CONVERSATION_READER_CONTEXT_KEY = "__conversation_reader"

@@ -28,6 +28,10 @@ from deerflow.tools.types import Runtime
 # below pins this literal to the framework constant that renders the placeholder.
 PLACEHOLDER = "[content elided: {chars} chars; this write_file call succeeded and the file was read or modified again afterwards, so the on-disk file is the current version; call read_file on its path to see it]"
 
+# Read-before-write placeholder (issue #8832). The tool name alternation covers
+# both write_file and str_replace.
+PAYLOAD_PLACEHOLDER = "[payload elided: {chars} chars; this {tool_name} call was blocked by the read-before-write gate and nothing was written]"
+
 
 def _call_write_file(*, content: str, append: bool = False) -> str:
     """Invoke write_file_tool with the sandbox initialisation chain stubbed out."""
@@ -202,3 +206,44 @@ def test_literal_matches_the_constant_the_middleware_renders():
 
     assert PLACEHOLDER == WRITE_ELISION_PLACEHOLDER_TEMPLATE
     assert _ELIDED_WRITE_CONTENT_TEMPLATE == WRITE_ELISION_PLACEHOLDER_TEMPLATE
+
+
+@pytest.mark.parametrize("tool_name", ["write_file", "str_replace"])
+def test_read_before_write_payload_placeholder_is_rejected_for_write_file(tool_name):
+    """The read-before-write middleware's placeholder must also be rejected (issue #8832)."""
+    placeholder = PAYLOAD_PLACEHOLDER.format(chars=4272, tool_name=tool_name)
+
+    result = _call_write_file(content=placeholder)
+
+    assert result.startswith("Error:")
+    assert "placeholder" in result
+    assert "read_file" in result
+
+
+def test_read_before_write_payload_placeholder_is_rejected_for_str_replace():
+    """str_replace must also reject the read-before-write placeholder in new_str (issue #8832)."""
+    from deerflow.sandbox.tools import str_replace_tool
+
+    fn = getattr(str_replace_tool, "func", str_replace_tool)
+
+    with (
+        patch.object(tools_module, "ensure_sandbox_initialized") as mock_ensure,
+        patch.object(tools_module, "ensure_thread_directories_exist"),
+        patch.object(tools_module, "is_local_sandbox", return_value=False),
+        patch.object(tools_module, "get_file_operation_lock") as mock_lock,
+    ):
+        sandbox = MagicMock()
+        sandbox.read_file = MagicMock(return_value="old content")
+        sandbox.write_file = MagicMock()
+        mock_ensure.return_value = sandbox
+        mock_lock.return_value.__enter__ = MagicMock(return_value=None)
+        mock_lock.return_value.__exit__ = MagicMock(return_value=False)
+
+        placeholder = PAYLOAD_PLACEHOLDER.format(chars=4272, tool_name="str_replace")
+        fn(
+            runtime=MagicMock(),
+            description="test replace",
+            path="/tmp/test.txt",
+            old_str="old content",
+            new_str=placeholder,
+        )
